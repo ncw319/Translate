@@ -262,6 +262,7 @@
         <div class="form-group">
           <label>科目（影響專業術語譯法）</label>
           <select id="subject">
+            <option value="自動偵測" selected>自動偵測</option>
             <option value="中國語文">中國語文</option>
             <option value="中國文學">中國文學</option>
             <option value="英國語文">英國語文</option>
@@ -290,6 +291,7 @@
         <div class="form-group">
           <label>年級（遷就用字深淺）</label>
           <select id="grade">
+            <option value="自動偵測" selected>自動偵測</option>
             <option value="中一">中一</option>
             <option value="中二">中二</option>
             <option value="中三">中三</option>
@@ -302,7 +304,7 @@
 
       <div class="form-group">
         <label>教材主題（選填，用於檔名與術語情境）</label>
-        <input type="text" id="topic" placeholder="例：細胞呼吸、二次方程、唐詩賞析">
+        <input type="text" id="topic" placeholder="留空即自動偵測（例：細胞呼吸、二次方程、唐詩賞析）">
       </div>
 
       <div class="form-group">
@@ -647,11 +649,12 @@ async function extractFileContent(file) {
     return { images: images, note: `[PDF 影像: ${file.name}，共 ${maxPages} 頁]` };
   }
 
-  // DOCX：保留純文字（mammoth 已正確處理 Unicode 編碼）
+  // DOCX：轉為 HTML 保留版面結構（粗體、表格、清單等）
   if (ext === 'docx') {
     const arrayBuffer = await file.arrayBuffer();
-    const result = await mammoth.extractRawText({arrayBuffer});
-    return result.value;
+    const result = await mammoth.convertToHtml({arrayBuffer});
+    // 回傳特殊物件，告知後續邏輯這是 DOCX 的 HTML 版面
+    return { docxHtml: result.value, fileName: file.name };
   }
 
   // DOC（舊格式）：瀏覽器無可靠解析庫，僅以 UTF-8 讀取純文字
@@ -715,6 +718,9 @@ async function convertMaterial() {
           refContent += `\n\n=== ${f.name} ===\n${result.note || ''}`;
           refImages.push(...result.images);
           log(`    ↳ 轉為 ${result.images.length} 張影像`, 'info');
+        } else if (result && typeof result === 'object' && result.docxHtml) {
+          refContent += `\n\n=== ${f.name}（DOCX 版面）===\n` + result.docxHtml.substring(0, 12000);
+          log(`    ↳ DOCX 轉為 HTML 版面（${result.docxHtml.length} 字）`, 'info');
         } else if (typeof result === 'string') {
           refContent += `\n\n=== ${f.name} ===\n${result.substring(0, 8000)}`;
         }
@@ -743,8 +749,8 @@ async function convertMaterial() {
 要求：
 1. 只轉換語言；內容要點、次序、題號、分數、圖表標記全部保留
 2. 數字、單位、公式、專有名詞代號（如 DNA、pH）一律不翻譯
-3. 專業術語採用香港中學${subject}科慣用譯法，全篇統一
-4. 用字深淺配合${grade}程度；譯成中文時用繁體，譯成英文時用英式拼法
+3. 專業術語採用香港中學${subject === '自動偵測' ? '相關科目' : subject}科慣用譯法，全篇統一
+4. 用字深淺配合${grade === '自動偵測' ? '教材內容所示' : grade}程度；譯成中文時用繁體，譯成英文時用英式拼法
 5. 輸出格式為純 HTML（包含適當的 <style> 美化），不要使用 markdown
 6. 完整保留原文結構層級：標題、段落、列表、表格、題目次序
 7. 使用適合列印的版面（A4）
@@ -754,7 +760,8 @@ ${mathPromptBlock}
 10. 嚴禁在 HTML 中引用任何外部 JavaScript 函式庫或 CDN；所有 <script> 標籤一律不要輸出
 11. 嚴禁使用 <iframe>、<object>、<embed> 等嵌入標籤，嚴禁使用 on* 事件處理器
 12. 輸出的 HTML 中絕對不要包含 <\/script> 字串
-13. 嚴禁在 HTML 之前或之後附加任何說明文字、「Sources:」或「參考資料」章節；輸出以 </html> 結束`;
+13. 嚴禁在 HTML 之前或之後附加任何說明文字、「Sources:」或「參考資料」章節；輸出以 </html> 結束
+14. 若上傳檔案為 DOCX（已轉為 HTML 版面），務必完整保留原有版面結構（表格、欄位、粗體、字型大小、段落間距等），只改文字，不改格式`;
 
     const userPrompt = `請將以下教材作中英文互換：
 
