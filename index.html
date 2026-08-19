@@ -1,0 +1,2008 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<title>黃楚標中學 - AI 教材中英文互換工具</title>
+<script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<!-- LaTeX → MathML 轉換（公式核心） -->
+<script src="https://cdn.jsdelivr.net/npm/temml@0.10.24/dist/temml.min.js"></script>
+<!-- MathJax：預覽區渲染公式 -->
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [['$','$'],['\\(','\\)']], displayMath: [['$$','$$'],['\\[','\\]']] },
+    svg: { fontCache: 'global' },
+    startup: { typeset: false }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+    background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+    min-height: 100vh; padding: 20px; color: #333;
+  }
+  .container {
+    max-width: 1200px; margin: 0 auto; background: #fff;
+    border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); overflow: hidden;
+  }
+  .header {
+    background: linear-gradient(135deg, #c41e3a 0%, #8b0000 100%);
+    color: white; padding: 30px; text-align: center;
+  }
+  .header h1 { font-size: 26px; margin-bottom: 8px; }
+  .header p { opacity: 0.9; font-size: 14px; }
+  .main {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+  }
+  .panel { padding: 30px; }
+  .panel.left { border-right: 1px solid #eee; }
+  .form-group { margin-bottom: 18px; }
+  label {
+    display: block; font-weight: 600; margin-bottom: 6px;
+    color: #2a5298; font-size: 14px;
+  }
+  input[type="text"], input[type="password"], select, textarea {
+    width: 100%; padding: 10px 12px; border: 2px solid #ddd;
+    border-radius: 8px; font-size: 14px; font-family: inherit;
+    transition: border-color 0.2s;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: none; border-color: #2a5298;
+  }
+  textarea { resize: vertical; min-height: 80px; }
+  .file-upload {
+    border: 2px dashed #ccc; padding: 16px; border-radius: 8px;
+    text-align: center; cursor: pointer; transition: all 0.2s;
+    background: #fafafa;
+  }
+  .file-upload:hover { border-color: #2a5298; background: #f0f4ff; }
+  .file-upload input { display: none; }
+  .file-list { margin-top: 8px; font-size: 12px; color: #666; }
+  .file-list div { padding: 4px 0; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .radio-group { display: flex; gap: 12px; }
+  .radio-group label {
+    flex: 1; padding: 10px; border: 2px solid #ddd; border-radius: 8px;
+    text-align: center; cursor: pointer; margin: 0;
+    font-weight: normal; transition: all 0.2s;
+  }
+  .radio-group input { display: none; }
+  .radio-group input:checked + span {
+    color: #2a5298; font-weight: 600;
+  }
+  .radio-group label:has(input:checked) {
+    border-color: #2a5298; background: #e8f0ff;
+  }
+  .btn {
+    width: 100%; padding: 14px; border: none; border-radius: 8px;
+    background: linear-gradient(135deg, #c41e3a, #8b0000);
+    color: white; font-size: 16px; font-weight: 600; cursor: pointer;
+    transition: transform 0.2s; margin-top: 10px;
+  }
+  .btn:hover:not(:disabled) { transform: translateY(-2px); }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .progress-area {
+    background: #1e1e1e; color: #d4d4d4; padding: 16px;
+    border-radius: 8px; min-height: 200px; max-height: 300px;
+    overflow-y: auto; font-family: "Consolas", monospace;
+    font-size: 12px; line-height: 1.6; margin-bottom: 16px;
+  }
+  .progress-area .info { color: #4ec9b0; }
+  .progress-area .thinking { color: #ce9178; }
+  .progress-area .success { color: #6a9955; }
+  .progress-area .error { color: #f48771; }
+  .progress-area .step { color: #569cd6; font-weight: bold; }
+  .preview-area {
+    border: 2px solid #ddd; border-radius: 8px; padding: 16px;
+    min-height: 300px; max-height: 500px; overflow-y: auto;
+    background: white;
+  }
+  .progress-bar {
+    width: 100%; height: 8px; background: #eee; border-radius: 4px;
+    overflow: hidden; margin-bottom: 12px;
+  }
+  .progress-bar-fill {
+    height: 100%; background: linear-gradient(90deg, #2a5298, #c41e3a);
+    width: 0%; transition: width 0.3s;
+  }
+  .download-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .download-buttons button {
+    flex: 1 1 calc(33% - 10px); min-width: 120px; padding: 10px; border: 2px solid #2a5298;
+    background: white; color: #2a5298; border-radius: 8px;
+    cursor: pointer; font-weight: 600;
+  }
+  .download-buttons button:hover { background: #2a5298; color: white; }
+  .model-hint {
+    margin-top: 8px; padding: 10px 12px; border-left: 4px solid #2a5298;
+    background: #f0f4ff; border-radius: 6px; color: #244064;
+    font-size: 12px; line-height: 1.5;
+  }
+  .model-hint.warning { border-left-color: #c41e3a; background: #fff4f4; color: #7b1a27; }
+  h3 { color: #2a5298; margin-bottom: 14px; font-size: 17px;
+       border-bottom: 2px solid #2a5298; padding-bottom: 6px; }
+  @media (max-width: 768px) {
+    .main { grid-template-columns: 1fr; }
+    .panel.left { border-right: none; border-bottom: 1px solid #eee; }
+  }
+  /* 快捷設定標籤 */
+  .preset-block {
+    margin-top: 10px; padding: 10px 12px;
+    background: #fafbff; border: 1px solid #e5e9f5; border-radius: 8px;
+  }
+  .preset-label {
+    font-size: 12px; font-weight: 600; color: #555;
+    margin-bottom: 8px; letter-spacing: 0.3px;
+  }
+  .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag {
+    padding: 5px 12px; border: 1.5px solid #cdd5e8; border-radius: 999px;
+    background: #fff; color: #4a5575; font-size: 13px; cursor: pointer;
+    font-family: inherit; transition: all 0.15s; user-select: none;
+  }
+  .tag:hover { border-color: #2a5298; color: #2a5298; }
+  .tag.active {
+    background: linear-gradient(135deg, #2a5298, #1e3c72);
+    color: #fff; border-color: #1e3c72;
+    box-shadow: 0 2px 6px rgba(42, 82, 152, 0.35);
+  }
+  .preset-reset {
+    margin-top: 10px; padding: 6px 14px; background: transparent;
+    border: 1px dashed #aaa; border-radius: 6px; color: #777;
+    font-size: 12px; cursor: pointer; font-family: inherit;
+    transition: all 0.15s;
+  }
+  .preset-reset:hover { color: #c41e3a; border-color: #c41e3a; }
+  /* 參照過往工作紙開關 */
+  .preset-ref { border-left: 4px solid #c41e3a; background: #fff8f8; }
+  .preset-toggle { display: inline-flex; align-items: center; vertical-align: middle; margin-right: 8px; }
+  .preset-toggle input { display: none; }
+  .toggle-track {
+    width: 38px; height: 20px; background: #ccc; border-radius: 999px;
+    position: relative; transition: background 0.2s; display: inline-block;
+  }
+  .toggle-thumb {
+    position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    background: #fff; border-radius: 50%; transition: left 0.2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .preset-toggle input:checked + .toggle-track { background: #c41e3a; }
+  .preset-toggle input:checked + .toggle-track .toggle-thumb { left: 20px; }
+  .preset-hint {
+    margin-top: 8px; padding: 8px 10px; background: #ffeaea;
+    border-radius: 6px; font-size: 12px; color: #7b1a27; line-height: 1.5;
+  }
+  .preset-block.disabled { opacity: 0.45; pointer-events: none; }
+  /* 題型 + 題數控件 */
+  .qtype-item { display: inline-flex; align-items: center; margin: 2px; }
+  .qcount {
+    display: inline-flex; align-items: center; margin-left: 4px;
+    background: #eef2ff; border: 1px solid #c5cdf0; border-radius: 999px;
+    overflow: hidden;
+  }
+  .qc-btn {
+    width: 22px; height: 26px; border: none; background: transparent;
+    color: #2a5298; font-size: 15px; font-weight: 700; cursor: pointer;
+    font-family: inherit; transition: background 0.1s;
+  }
+  .qc-btn:hover { background: #d8e0ff; }
+  .qc-input {
+    width: 32px; height: 26px; border: none; text-align: center;
+    font-size: 13px; font-family: inherit; font-weight: 600; color: #2a5298;
+    background: transparent; -moz-appearance: textfield;
+  }
+  .qc-input::-webkit-outer-spin-button,
+  .qc-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .qc-unit { font-size: 11px; color: #667; padding-right: 6px; }
+  .qtotal {
+    margin-top: 8px; font-size: 12px; font-weight: 600;
+    color: #c41e3a; text-align: right;
+  }
+  /* Poe Token 餘額小角落 */
+  .poe-token-widget {
+    position: fixed; bottom: 12px; right: 12px; z-index: 9999;
+    background: rgba(30, 60, 24, 0.92); color: #d7f5d0;
+    border: 1px solid #4ade80; border-radius: 10px;
+    padding: 8px 12px; font-family: "Consolas", monospace;
+    font-size: 11px; line-height: 1.4; box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+    cursor: pointer; user-select: none; max-width: 260px;
+    backdrop-filter: blur(4px); transition: opacity 0.2s, transform 0.2s;
+  }
+  .poe-token-widget:hover { transform: translateY(-2px); }
+  .poe-token-widget .pt-title {
+    font-weight: 700; color: #4ade80; letter-spacing: 0.5px;
+    display: flex; align-items: center; gap: 6px; margin-bottom: 2px;
+  }
+  .poe-token-widget .pt-value { font-size: 13px; font-weight: 700; color: #fff; }
+  .poe-token-widget .pt-sub { color: #a7f3d0; font-size: 10px; }
+  .poe-token-widget .pt-error { color: #f48771; font-size: 10px; margin-top: 2px; }
+  .poe-token-widget.minimized .pt-body { display: none; }
+
+  .source-text { min-height: 150px; resize: vertical; line-height: 1.6; }
+  #directionTags .tag.active { background: #1e3c72; color: #fff; border-color: #1e3c72; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <h1>🔁 黃楚標中學 AI 教材中英文互換工具</h1>
+    <p>香港教育工作者聯會黃楚標中學 · 教師專用</p>
+  </div>
+
+  <div class="main">
+    <!-- 左面板：設定 -->
+    <div class="panel left">
+      <h3>⚙️ 轉換設定</h3>
+
+      <div class="form-group">
+        <label>Poe API Endpoint</label>
+        <input type="text" id="apiBaseUrl" value="https://api.poe.com/v1" placeholder="輸入 Poe API Endpoint">
+      </div>
+
+      <div class="form-group">
+        <label>Poe API Key</label>
+        <input type="password" id="apiKey" value="sk-poe-9_d97DWxeyG1pnXThengNH67JKjfwaJ5ZYJbTjN_SQY" placeholder="輸入您的 Poe API Key" autocomplete="off">
+      </div>
+
+      <div class="form-group">
+        <label>選擇 AI 模型</label>
+        <select id="model">
+          <option value="qwen3.8-max-el">qwen3.8-max-el（通義千問 3.8 Max）</option>
+          <option value="gemini-3.7-flash" selected>gemini-3.7-flash（Google Gemini 3.7 Flash）</option>
+        </select>
+        <div id="modelHint" class="model-hint"></div>
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>科目（影響專業術語譯法）</label>
+          <select id="subject">
+            <option value="中國語文">中國語文</option>
+            <option value="中國文學">中國文學</option>
+            <option value="英國語文">英國語文</option>
+            <option value="英文Oral">英文Oral</option>
+            <option value="數學">數學</option>
+            <option value="數學（延伸部分 – 單元二）">數學（延伸部分 – 單元二）</option>
+            <option value="資訊及通訊科技">資訊及通訊科技</option>
+            <option value="生物">生物</option>
+            <option value="化學">化學</option>
+            <option value="物理">物理</option>
+            <option value="綜合科學">綜合科學</option>
+            <option value="企業、會計與財務概論">企業、會計與財務概論</option>
+            <option value="普通電腦科">普通電腦科</option>
+            <option value="人工智能科技">人工智能科技</option>
+            <option value="中國歷史">中國歷史</option>
+            <option value="公民、經濟與社會">公民、經濟與社會</option>
+            <option value="經濟">經濟</option>
+            <option value="地理">地理</option>
+            <option value="歷史">歷史</option>
+            <option value="旅遊與款待">旅遊與款待</option>
+            <option value="視覺藝術">視覺藝術</option>
+            <option value="音樂">音樂</option>
+            <option value="體育">體育</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>年級（遷就用字深淺）</label>
+          <select id="grade">
+            <option value="中一">中一</option>
+            <option value="中二">中二</option>
+            <option value="中三">中三</option>
+            <option value="中四">中四</option>
+            <option value="中五">中五</option>
+            <option value="中六">中六</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>教材主題（選填，用於檔名與術語情境）</label>
+        <input type="text" id="topic" placeholder="例：細胞呼吸、二次方程、唐詩賞析">
+      </div>
+
+      <div class="form-group">
+        <label>⚡ 快捷設定（點選即可，無需打字）</label>
+
+        <div class="preset-block">
+          <div class="preset-label">① 轉換方向</div>
+          <div class="tag-row" id="directionTags" data-single="1">
+            <button type="button" class="tag active" data-val="自動偵測">自動偵測</button>
+            <button type="button" class="tag" data-val="中文→英文">中文 → 英文</button>
+            <button type="button" class="tag" data-val="英文→中文">英文 → 中文</button>
+          </div>
+        </div>
+
+        <div class="preset-block">
+          <div class="preset-label">② 輸出模式</div>
+          <div class="tag-row" id="modeTags" data-single="1">
+            <button type="button" class="tag active" data-val="只輸出譯文">只輸出譯文</button>
+            <button type="button" class="tag" data-val="雙語對照（原文＋譯文）">雙語對照（原文＋譯文）</button>
+          </div>
+        </div>
+
+        <div class="preset-block">
+          <div class="preset-label">③ 翻譯風格</div>
+          <div class="tag-row" id="styleTags" data-single="1">
+            <button type="button" class="tag" data-val="忠實直譯">忠實直譯</button>
+            <button type="button" class="tag active" data-val="流暢意譯">流暢意譯</button>
+            <button type="button" class="tag" data-val="教學化改寫（更適合學生）">教學化改寫</button>
+          </div>
+        </div>
+
+        <div class="preset-block">
+          <div class="preset-label">④ 附加選項（可多選）</div>
+          <div class="tag-row" id="optionTags">
+            <button type="button" class="tag active" data-val="保留原文結構與題號">保留原文結構</button>
+            <button type="button" class="tag" data-val="附術語詞彙對照表">附詞彙對照表</button>
+            <button type="button" class="tag" data-val="統一專業術語譯法">統一專業術語</button>
+            <button type="button" class="tag" data-val="遷就年級簡化用語">遷就年級簡化用語</button>
+          </div>
+        </div>
+
+        <button type="button" class="preset-reset" id="presetReset">↺ 重設為預設</button>
+      </div>
+
+      <div class="form-group">
+        <label>✍️ 直接貼上待轉換文字（可配合下方檔案一併轉換）</label>
+        <textarea id="sourceText" class="source-text" placeholder="將課文、工作紙、筆記內容貼在這裡…"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label>📚 上傳待轉換教材（可多選，支援 PDF/DOCX/TXT/圖片）</label>
+        <div class="file-upload" onclick="document.getElementById('refFiles').click()">
+          <div>📎 點擊上傳教材</div>
+          <input type="file" id="refFiles" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
+        </div>
+        <div class="file-list" id="refFileList"></div>
+      </div>
+
+      <div class="form-group">
+        <label>具體要求（特殊術語、格式等）— 可直接使用上方快捷設定，或手動編輯下方文字</label>
+        <textarea id="requirements" placeholder="例：譯文用香港考評局術語；保留題號；雙語對照用左右兩欄"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label>輸出格式</label>
+        <div class="radio-group">
+          <label>
+            <input type="radio" name="format" value="html" checked>
+            <span>🌐 HTML（含樣式，可直接列印或另存）</span>
+          </label>
+        </div>
+      </div>
+
+      <button class="btn" id="generateBtn" onclick="convertMaterial()">🔁 開始互換轉換</button>
+    </div>
+
+    <!-- 右面板：進度與預覽 -->
+    <div class="panel right">
+      <h3>🤖 思考過程與進度</h3>
+      <div class="progress-bar">
+        <div class="progress-bar-fill" id="progressBar"></div>
+      </div>
+      <div class="progress-area" id="progressArea">
+        <div class="info">[系統就緒] 請填寫左側資料並點擊「開始互換轉換」...</div>
+      </div>
+
+      <h3>👁️ 預覽</h3>
+      <div class="preview-area" id="previewArea">
+        <div style="color:#999;text-align:center;padding:40px;">尚未生成內容</div>
+      </div>
+
+      <div class="download-buttons" id="downloadButtons" style="display:none;">
+        <button onclick="downloadHtml()">💾 下載 HTML 文件</button>
+        <button onclick="downloadDocxFromHtml()">📄 轉為 DOCX</button>
+        <button onclick="copyOutput()">📋 複製 HTML</button>
+        <button onclick="copyAllOutput()">📋 複製所有輸出</button>
+        <button onclick="printOutput()">🖨️ 列印</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Poe Token 餘額小角落 -->
+<div class="poe-token-widget" id="poeTokenWidget" title="點擊重新查詢 Poe Token 餘額">
+  <div class="pt-title">⚡ POE TOKEN</div>
+  <div class="pt-body">
+    <div class="pt-value" id="poeTokenValue">查詢中...</div>
+    <div class="pt-sub" id="poeTokenSub">GET /usage/current_balance</div>
+    <div class="pt-error" id="poeTokenErr" style="display:none;"></div>
+  </div>
+</div>
+
+<script>
+// === Poe Token 餘額查詢 ===
+async function fetchPoeTokenBalance() {
+  const apiKey = (document.getElementById('apiKey').value || '').trim();
+  const valEl = document.getElementById('poeTokenValue');
+  const subEl = document.getElementById('poeTokenSub');
+  const errEl = document.getElementById('poeTokenErr');
+
+  if (!apiKey) {
+    valEl.textContent = '未設定 API Key';
+    subEl.textContent = '請先於左側填寫 Poe API Key';
+    errEl.style.display = 'none';
+    return;
+  }
+
+  valEl.textContent = '查詢中... points';
+  subEl.textContent = 'GET /usage/current_balance';
+  errEl.style.display = 'none';
+
+  try {
+    const resp = await fetch('https://api.poe.com/usage/current_balance', {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + apiKey }
+    });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      throw new Error('HTTP ' + resp.status + (txt ? ' - ' + txt.slice(0, 120) : ''));
+    }
+    const data = await resp.json();
+    // Poe 官方欄位為 current_point_balance；同時適配其他常見命名
+    let balance = null;
+    if (typeof data === 'object' && data !== null) {
+      const candidates = ['current_point_balance', 'current_balance', 'balance', 'remaining', 'tokens', 'credit', 'points'];
+      for (const k of candidates) {
+        if (k in data && typeof data[k] !== 'object') { balance = data[k]; break; }
+      }
+    } else if (typeof data === 'number') {
+      balance = data;
+    }
+    if (balance === null || balance === undefined) {
+      // 無法匹配時顯示原始 JSON 鍋要，避免 [object Object]
+      balance = '(未知欄位) ' + JSON.stringify(data).slice(0, 80);
+    }
+    let display, usdText = '';
+    if (typeof balance === 'number') {
+      display = balance.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' pts';
+      // Poe 官方換算：1M points = $30 USD（pre-purchase rate）
+      const usd = balance * 30 / 1_000_000;
+      usdText = ' ≈ $' + usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    } else {
+      display = String(balance);
+    }
+    valEl.textContent = display + usdText;
+    const ts = new Date().toLocaleTimeString('zh-HK');
+    subEl.textContent = '更新：' + ts + ' · 1M pts = $30';
+  } catch (err) {
+    valEl.textContent = '查詢失敗';
+    errEl.style.display = 'block';
+    errEl.textContent = err.message;
+    subEl.textContent = '可點擊此卡片重試';
+  }
+}
+
+document.getElementById('poeTokenWidget').addEventListener('click', fetchPoeTokenBalance);
+// 頁面載入後自動查詢一次
+window.addEventListener('load', () => setTimeout(fetchPoeTokenBalance, 600));
+</script>
+
+<script>
+// === 快捷設定標籤互動（教材中英文互換） ===
+const PRESET_DEFAULTS = {
+  direction: '自動偵測',
+  mode: '只輸出譯文',
+  style: '流暢意譯',
+  options: ['保留原文結構與題號']
+};
+
+function getActiveValues(rowId) {
+  return Array.from(document.querySelectorAll('#' + rowId + ' .tag.active'))
+    .map(t => t.dataset.val);
+}
+
+function applyPresetDefaults() {
+  document.querySelectorAll('#directionTags .tag').forEach(t => {
+    t.classList.toggle('active', t.dataset.val === PRESET_DEFAULTS.direction);
+  });
+  document.querySelectorAll('#modeTags .tag').forEach(t => {
+    t.classList.toggle('active', t.dataset.val === PRESET_DEFAULTS.mode);
+  });
+  document.querySelectorAll('#styleTags .tag').forEach(t => {
+    t.classList.toggle('active', t.dataset.val === PRESET_DEFAULTS.style);
+  });
+  document.querySelectorAll('#optionTags .tag').forEach(t => {
+    t.classList.toggle('active', PRESET_DEFAULTS.options.includes(t.dataset.val));
+  });
+  syncRequirements();
+}
+
+function syncRequirements() {
+  const reqEl = document.getElementById('requirements');
+  if (reqEl.dataset.manual === '1') return;
+  const d = getActiveValues('directionTags')[0] || '';
+  const m = getActiveValues('modeTags')[0] || '';
+  const s = getActiveValues('styleTags')[0] || '';
+  const opts = getActiveValues('optionTags');
+  const parts = [];
+  if (d) parts.push('轉換方向：' + d);
+  if (m) parts.push('輸出模式：' + m);
+  if (s) parts.push('翻譯風格：' + s);
+  if (opts.length) parts.push('附加：' + opts.join('、'));
+  reqEl.value = parts.join('；');
+}
+
+// 單選列（data-single="1"）與多選列統一處理
+document.querySelectorAll('.tag-row').forEach(row => {
+  row.addEventListener('click', e => {
+    const tag = e.target.closest('.tag');
+    if (!tag || !row.contains(tag)) return;
+    if (row.dataset.single === '1') {
+      row.querySelectorAll('.tag').forEach(t => t.classList.remove('active'));
+      tag.classList.add('active');
+    } else {
+      tag.classList.toggle('active');
+    }
+    syncRequirements();
+  });
+});
+
+document.getElementById('requirements').addEventListener('input', () => {
+  document.getElementById('requirements').dataset.manual = '1';
+});
+document.getElementById('presetReset').addEventListener('click', () => {
+  document.getElementById('requirements').dataset.manual = '';
+  applyPresetDefaults();
+});
+applyPresetDefaults();
+</script>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let generatedContent = '';
+let outputFormat = 'html';
+
+const MODEL_HINTS = {
+  'qwen3.8-max-el': {
+    text: 'qwen3.8-max-el：阿里巴巴通義千問 3.8 Max，中英文理解力強，適合語文及人文科目教材互換。',
+    warning: false
+  },
+  'gemini-3.7-flash': {
+    text: 'gemini-3.7-flash：Google Gemini 3.7 Flash，支援視覺與多模態，適合含圖表的教材互換。',
+    warning: false
+  }
+};
+
+function getModelHint(model) {
+  const modelKey = Object.keys(MODEL_HINTS).find(key => model.toLowerCase().includes(key));
+  return MODEL_HINTS[modelKey] || {
+    text: 'Poe 平台模型，如遇速率限制請稍後重試。',
+    warning: false
+  };
+}
+
+function updateModelHint() {
+  const model = document.getElementById('model').value;
+  const hint = getModelHint(model);
+  const hintEl = document.getElementById('modelHint');
+  hintEl.textContent = hint.text;
+  hintEl.classList.toggle('warning', hint.warning);
+}
+
+document.getElementById('model').addEventListener('change', updateModelHint);
+updateModelHint();
+
+// 文件列表顯示
+['refFiles'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => {
+    const listId = id === 'refFiles' ? 'refFileList' : 'formatFileList';
+    const list = document.getElementById(listId);
+    list.innerHTML = '';
+    Array.from(e.target.files).forEach(f => {
+      list.innerHTML += `<div>✓ ${f.name} (${(f.size/1024).toFixed(1)} KB)</div>`;
+    });
+  });
+});
+
+function log(msg, type='info') {
+  const area = document.getElementById('progressArea');
+  const time = new Date().toLocaleTimeString('zh-HK');
+  area.innerHTML += `<div class="${type}">[${time}] ${msg}</div>`;
+  area.scrollTop = area.scrollHeight;
+}
+
+function setProgress(pct) {
+  document.getElementById('progressBar').style.width = pct + '%';
+}
+
+// 提取文件文本
+// 問題 3 修正：回傳值可能為純字串或 {images:[dataUrl...], note:string}
+async function extractFileContent(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+
+  if (ext === 'txt') {
+    return await file.text();
+  }
+
+  // PDF：渲染為影像（避免 CJK CMap 缺漏造成的編碼亂碼）
+  if (ext === 'pdf') {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({
+      data: arrayBuffer,
+      cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+      cMapPacked: true
+    }).promise;
+    const maxPages = Math.min(pdf.numPages, 8);
+    const images = [];
+    for (let i = 1; i <= maxPages; i++) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      images.push(canvas.toDataURL('image/png'));
+    }
+    if (pdf.numPages > maxPages) {
+      log(`  ⚠️ PDF 共 ${pdf.numPages} 頁，僅轉換前 ${maxPages} 頁為影像`, 'thinking');
+    }
+    return { images: images, note: `[PDF 影像: ${file.name}，共 ${maxPages} 頁]` };
+  }
+
+  // DOCX：保留純文字（mammoth 已正確處理 Unicode 編碼）
+  if (ext === 'docx') {
+    const arrayBuffer = await file.arrayBuffer();
+    const result = await mammoth.extractRawText({arrayBuffer});
+    return result.value;
+  }
+
+  // DOC（舊格式）：瀏覽器無可靠解析庫，僅以 UTF-8 讀取純文字
+  if (ext === 'doc') {
+    try {
+      return await file.text();
+    } catch (e) {
+      return `[無法讀取 DOC 檔案: ${file.name}]`;
+    }
+  }
+
+  if (['png','jpg','jpeg'].includes(ext)) {
+    return `[圖片檔案: ${file.name}]`;
+  }
+
+  return '';
+}
+
+async function convertMaterial() {
+  const apiBaseUrl = document.getElementById('apiBaseUrl').value.trim().replace(/\/+$/, '');
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const model = document.getElementById('model').value;
+  const grade = document.getElementById('grade').value;
+  const subject = document.getElementById('subject').value;
+  const topic = document.getElementById('topic').value.trim();
+  const requirements = document.getElementById('requirements').value.trim();
+  const sourceText = document.getElementById('sourceText').value.trim();
+  const direction = getActiveValues('directionTags')[0] || '自動偵測';
+  const outMode = getActiveValues('modeTags')[0] || '只輸出譯文';
+  const stylePref = getActiveValues('styleTags')[0] || '流暢意譯';
+
+  if (!apiBaseUrl) { alert('請輸入 Poe API Endpoint'); return; }
+  if (!apiKey) { alert('請輸入 Poe API Key'); return; }
+  const refFiles = document.getElementById('refFiles').files;
+  if (!sourceText && refFiles.length === 0) {
+    alert('請貼上待轉換文字，或上傳教材檔案'); return;
+  }
+
+  const btn = document.getElementById('generateBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ 轉換中...';
+  document.getElementById('progressArea').innerHTML = '';
+  document.getElementById('previewArea').innerHTML = '<div style="color:#999;text-align:center;padding:40px;">轉換中，請稍候...</div>';
+  document.getElementById('downloadButtons').style.display = 'none';
+
+  try {
+    log('開始處理請求...', 'step');
+    const modelHint = getModelHint(model);
+    log('Model 提醒：' + modelHint.text, modelHint.warning ? 'thinking' : 'info');
+    setProgress(5);
+
+    // 讀取上傳教材（可能含影像）
+    let refContent = '';
+    let refImages = [];
+    if (refFiles.length > 0) {
+      log(`📚 正在讀取 ${refFiles.length} 個教材檔案...`, 'step');
+      for (const f of refFiles) {
+        log(`  · 解析 ${f.name}`, 'info');
+        const result = await extractFileContent(f);
+        if (result && typeof result === 'object' && Array.isArray(result.images)) {
+          refContent += `\n\n=== ${f.name} ===\n${result.note || ''}`;
+          refImages.push(...result.images);
+          log(`    ↳ 轉為 ${result.images.length} 張影像`, 'info');
+        } else if (typeof result === 'string') {
+          refContent += `\n\n=== ${f.name} ===\n${result.substring(0, 8000)}`;
+        }
+      }
+      log('✓ 教材讀取完成', 'success');
+    }
+    setProgress(20);
+
+    const allImages = [...refImages];
+
+    // 建立 prompt
+    const isMathSubject = MATH_SUBJECTS.includes(subject);
+    const mathPromptBlock = isMathSubject ? `
+【數學公式與符號 — 極重要】
+8. 所有數學公式、化學方程式、物理符號必須保留原文 LaTeX 語法，一律不得翻譯或改寫：
+   - 行內公式 $x^2 + y^2 = r^2$、獨立公式 $$\\int_0^1 x^2 dx$$ 原樣保留
+   - 公式內的變數、係數、運算符完全照舊，禁止把公式譯成文字
+   - 原文本來沒有 $...$ 標記的符號，禁止擅自加 LaTeX
+9. 行內 vs 顯示公式層級照原文，不得將 $$ 改成 $ 或反之` : `
+【符號與公式格式】
+8. 數字、單位、符號（如 √、±、≤、²、H₂O）一律原樣保留，不得翻譯或改寫為文字
+9. 原文本來的 Unicode 上/下標、分式寫法（如 a/b）照舊，嚴禁改用 LaTeX $...$`;
+
+    const systemPrompt = `你是香港教育工作者聯會黃楚標中學的資深雙語教材編輯，專責協助老師將教材在中英文之間互換，產出可直接派發給學生的正式版本。
+
+要求：
+1. 只轉換語言；內容要點、次序、題號、分數、圖表標記全部保留
+2. 數字、單位、公式、專有名詞代號（如 DNA、pH）一律不翻譯
+3. 專業術語採用香港中學${subject}科慣用譯法，全篇統一
+4. 用字深淺配合${grade}程度；譯成中文時用繁體，譯成英文時用英式拼法
+5. 輸出格式為純 HTML（包含適當的 <style> 美化），不要使用 markdown
+6. 完整保留原文結構層級：標題、段落、列表、表格、題目次序
+7. 使用適合列印的版面（A4）
+8. 若為雙語對照模式：以兩欄表格或上下段呈現「原文／譯文」，原文用淺灰底色區分，譯文為主體
+9. 若要求詞彙對照表：於文件末段附術語表（原文 | 譯文 | 備註）三欄表格
+${mathPromptBlock}
+10. 嚴禁在 HTML 中引用任何外部 JavaScript 函式庫或 CDN；所有 <script> 標籤一律不要輸出
+11. 嚴禁使用 <iframe>、<object>、<embed> 等嵌入標籤，嚴禁使用 on* 事件處理器
+12. 輸出的 HTML 中絕對不要包含 <\/script> 字串
+13. 嚴禁在 HTML 之前或之後附加任何說明文字、「Sources:」或「參考資料」章節；輸出以 </html> 結束`;
+
+    const userPrompt = `請將以下教材作中英文互換：
+
+【轉換方向】${direction}（「自動偵測」＝按每段主要語言自行判斷：中文轉英文、英文轉中文）
+【科目】${subject}
+【年級】${grade}
+【教材主題】${topic || '（未指定）'}
+【輸出模式】${outMode}
+【翻譯風格】${stylePref}
+【具體要求】${requirements || '依快捷設定處理'}
+
+${sourceText ? '【直接貼上的教材文字】\n' + sourceText : ''}
+
+${refContent ? '【上傳檔案內容】' + refContent : ''}
+
+請輸出完整的 HTML 文件（從 <!DOCTYPE html> 到 </html>）。`;
+
+    log('🧠 連接 Poe API (' + model + ')...', 'step');
+    setProgress(45);
+
+    // 問題 3 修正：有影像時使用多模態格式送出
+    let userMessage;
+    if (allImages.length > 0) {
+      log(`🖼️ 攜帶 ${allImages.length} 張參考影像，使用多模態格式送出`, 'info');
+      userMessage = {
+        role: 'user',
+        content: [
+          { type: 'text', text: userPrompt },
+          ...allImages.map(url => ({ type: 'image_url', image_url: { url: url } }))
+        ]
+      };
+    } else {
+      userMessage = { role: 'user', content: userPrompt };
+    }
+
+    const maxRetries = 5;
+    let response;
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      response = await fetch(`${apiBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + apiKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: [
+            {role: 'system', content: systemPrompt},
+            userMessage
+          ],
+          stream: true
+        })
+      });
+
+      if (response.status === 429 && attempt < maxRetries) {
+        const wait = attempt * 5;
+        log(`⏳ API 速率限制 (429)，${wait} 秒後自動重試 (第 ${attempt}/${maxRetries} 次)...`, 'thinking');
+        await new Promise(r => setTimeout(r, wait * 1000));
+        continue;
+      }
+      break;
+    }
+
+    if (!response.ok) {
+      const err = await response.text();
+      throw new Error(`API 錯誤 ${response.status}: ${err}`);
+    }
+
+    log('✓ 已連接，AI 開始生成...', 'success');
+    setProgress(55);
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let fullContent = '';
+    let buffer = '';
+    let charCount = 0;
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          const data = line.slice(6).trim();
+          if (data === '[DONE]') continue;
+          try {
+            const json = JSON.parse(data);
+            const delta = json.choices?.[0]?.delta?.content || '';
+            if (delta) {
+              fullContent += delta;
+              charCount += delta.length;
+              if (charCount % 200 < delta.length) {
+                log(`💭 已生成 ${charCount} 字...`, 'thinking');
+                setProgress(55 + Math.min(35, charCount / 100));
+              }
+            }
+          } catch(e) {}
+        }
+      }
+    }
+
+    // 問題 1 修正：flush 殘留的 decoder 與未完整行 buffer
+    buffer += decoder.decode();
+    if (buffer.startsWith('data: ')) {
+      const data = buffer.slice(6).trim();
+      if (data && data !== '[DONE]') {
+        try {
+          const json = JSON.parse(data);
+          const delta = json.choices?.[0]?.delta?.content || '';
+          if (delta) {
+            fullContent += delta;
+            charCount += delta.length;
+          }
+        } catch(e) {}
+      }
+    }
+
+    log(`✓ 生成完成，共 ${fullContent.length} 字`, 'success');
+    setProgress(90);
+
+    // 提取 HTML：多層次穩健提取，避免說明文字混入
+    let htmlContent = '';
+    // 層級 1：嘗試匹配 ```html ... ```（貪婪，從最後一個 ``` 結束）
+    const tripleMatch = fullContent.match(/```html\s*([\s\S]+?)\s*```\s*$/);
+    if (tripleMatch) {
+      htmlContent = tripleMatch[1].trim();
+    } else {
+      // 層級 2：嘗試匹配 ``` ... ```（無 html 標記）
+      const codeMatch = fullContent.match(/```\s*([\s\S]+?)\s*```\s*$/);
+      if (codeMatch && (codeMatch[1].includes('<!DOCTYPE') || codeMatch[1].includes('<html'))) {
+        htmlContent = codeMatch[1].trim();
+      } else {
+        // 層級 3：從 <!DOCTYPE html 或 <html 開始截取
+        const doctypeIdx = fullContent.indexOf('<!DOCTYPE html');
+        const htmlIdx = fullContent.indexOf('<html');
+        const startIdx = doctypeIdx >= 0 ? doctypeIdx : (htmlIdx >= 0 ? htmlIdx : -1);
+        if (startIdx >= 0) {
+          htmlContent = fullContent.slice(startIdx).trim();
+        } else {
+          // 層級 4：回退到全文
+          htmlContent = fullContent.trim();
+        }
+      }
+    }
+    // 移除 ```html 或 ``` 的殘留標記
+    htmlContent = htmlContent.replace(/```html/gi, '').replace(/```/g, '');
+    // 移除 AI 模型自動附加的「Sources:」參考來源章節（qwen/gemini 常見行為）
+    htmlContent = htmlContent.replace(/\n?\s*-{2,}\s*\n\*\*Sources[:：]\*\*[\s\S]*$/gi, '');
+    htmlContent = htmlContent.replace(/\*\*Sources[:：]\*\*[\s\S]*$/gi, '');
+    if (!htmlContent.includes('<!DOCTYPE') && !htmlContent.includes('<html')) {
+      htmlContent = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:"Times New Roman","新細明體",serif;padding:30px;line-height:1.8;}</style></head><body>${htmlContent}</body></html>`;
+    }
+
+    // 修正 display math 誤用：AI 常將句子中的變數/條件寫成 $$...$$ 導致句子碎裂
+    htmlContent = fixDisplayMathInFlowingText(htmlContent);
+    htmlContent = sanitizeHtmlForPreview(htmlContent);
+    generatedContent = htmlContent;
+
+    // 預覽（已清洗外部 script，僅保留 MathJax 注入）
+    const preview = document.getElementById('previewArea');
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'width:100%;aspect-ratio:210/297;height:auto;max-height:90vh;border:none;box-shadow:0 2px 12px rgba(0,0,0,0.15);';
+    preview.innerHTML = '';
+    preview.appendChild(iframe);
+    const idoc = iframe.contentDocument;
+
+    // 數學類科目才注入 MathJax 渲染 LaTeX 公式
+    const isMathSubjectNow = MATH_SUBJECTS.includes(subject);
+    let previewHtml = htmlContent;
+    if (isMathSubjectNow) {
+      // 把 MathJax config 與腳本注入到 HTML 字串中（在 </head> 前），
+      // 確保 MathJax 在文件解析時就能讀到 config 並自動排版
+      const mathjaxSnippet =
+        '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" }, startup: { typeset: true } };<\/script>' +
+        '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
+      if (/<\/head>/i.test(previewHtml)) {
+        previewHtml = previewHtml.replace(/<\/head>/i, mathjaxSnippet + '</head>');
+      } else if (/<body[^>]*>/i.test(previewHtml)) {
+        previewHtml = previewHtml.replace(/<body[^>]*>/i, m => m + mathjaxSnippet);
+      } else {
+        previewHtml = mathjaxSnippet + previewHtml;
+      }
+    }
+
+    idoc.open();
+    idoc.write(previewHtml);
+    idoc.close();
+
+    log(isMathSubjectNow
+      ? '✅ 完成！可下載 HTML 文件，或點擊「轉為 DOCX」生成含 Word 原生方程式的 DOCX'
+      : '✅ 完成！可下載 HTML 文件，或點擊「轉為 DOCX」轉換格式', 'success');
+    setProgress(100);
+    document.getElementById('downloadButtons').style.display = 'flex';
+
+  } catch (err) {
+    log('❌ 錯誤: ' + err.message, 'error');
+    console.error(err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔁 開始互換轉換';
+  }
+}
+
+
+
+function downloadOutput() {
+  if (!generatedContent) return;
+  downloadHtml();
+}
+
+function downloadHtml() {
+  if (!generatedContent) return;
+  const grade = document.getElementById('grade').value;
+  const subject = document.getElementById('subject').value;
+  const topic = document.getElementById('topic').value;
+  const filename = `${grade}_${subject}_${topic || '教材'}_${getActiveValues('directionTags')[0] || '互換'}.html`;
+
+  // 數學類科目：注入 MathJax，使下載的 HTML 在瀏覽器打開時能正確渲染公式
+  let htmlToSave = generatedContent;
+  if (MATH_SUBJECTS.includes(subject)) {
+    const mathjaxSnippet =
+      '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" } };<\/script>' +
+      '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
+    if (/<\/head>/i.test(htmlToSave)) {
+      htmlToSave = htmlToSave.replace(/<\/head>/i, mathjaxSnippet + '</head>');
+    } else {
+      htmlToSave = mathjaxSnippet + htmlToSave;
+    }
+  }
+
+  const blob = new Blob([htmlToSave], {type: 'text/html;charset=utf-8'});
+  saveAs(blob, filename);
+  log('💾 已下載 HTML 文件：' + filename, 'success');
+}
+
+function downloadDocxFromHtml() {
+  if (!generatedContent) return;
+  const grade = document.getElementById('grade').value;
+  const subject = document.getElementById('subject').value;
+  const topic = document.getElementById('topic').value;
+  const filename = `${grade}_${subject}_${topic || '教材'}_${getActiveValues('directionTags')[0] || '互換'}`;
+  downloadDocx(filename);
+}
+
+async function downloadDocx(filename) {
+  try {
+    // 依當前科目決定是否啟用 LaTeX→OMML 公式轉換
+    const subject = document.getElementById('subject').value;
+    MATH_SUBJECT_ACTIVE = MATH_SUBJECTS.includes(subject);
+    if (MATH_SUBJECT_ACTIVE) {
+      log('⚙️ 正在轉換為 Word 格式（LaTeX → 原生方程式 OMML）...', 'step');
+    } else {
+      log('⚙️ 正在轉換為 Word 格式（純文字模式，不轉公式）...', 'step');
+    }
+    const blob = await buildDocxBlob(generatedContent);
+    saveAs(blob, filename + '.docx');
+    log(MATH_SUBJECT_ACTIVE
+      ? '💾 已下載 DOCX 文件（含 Word 原生方程式，可點擊編輯）'
+      : '💾 已下載 DOCX 文件', 'success');
+  } catch (err) {
+    log('❌ DOCX 下載失敗: ' + err.message, 'error');
+    console.error(err);
+  }
+}
+
+// ============ DOCX 生成（使用 docx.js API，自動產生結構正確的 OOXML）============
+// 全域 CSS 樣式表（從 <style> 解析）
+let GLOBAL_CSS_MAP = {};
+// 是否啟用 LaTeX→OMML 公式轉換（僅數學類科目）
+let MATH_SUBJECT_ACTIVE = false;
+const MATH_SUBJECTS = ['數學', '數學（延伸部分 – 單元二）', '物理', '化學'];
+
+// docx.js 别名（庫載入後存在全域 docx）
+const D = () => (typeof docx !== 'undefined') ? docx : (typeof window !== 'undefined' ? window.docx : null);
+
+async function buildDocxBlob(html) {
+  const lib = D();
+  if (!lib) {
+    throw new Error('docx 函式庫未載入，請確認網絡連線後重新開啟此工具');
+  }
+  if (typeof temml === 'undefined') {
+    log('⚠️ temml 函式庫未載入，公式將以純文字顯示', 'thinking');
+  }
+
+  log('📄 解析 HTML 結構...', 'info');
+  const children = htmlToDocxChildren(html);
+  log('🔢 轉換 LaTeX 公式為 Word 原生方程式 (OMML)...', 'info');
+
+  const { Document, Packer } = lib;
+  const doc = new Document({
+    creator: '黃楚標中學 AI 工作紙生成工具',
+    title: '工作紙',
+    styles: {
+      default: {
+        document: {
+          run: { font: 'Microsoft JhengHei', size: 21 },
+        },
+      },
+    },
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 }, // A4
+          margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 },
+        },
+      },
+      children: children,
+    }],
+  });
+
+  return await Packer.toBlob(doc);
+}
+
+// HTML → docx.js Paragraph/Table 陣列
+function htmlToDocxChildren(html) {
+  const raw = String(html || '')
+    .replace(/```html\s*/gi, '')
+    .replace(/```/g, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '');
+  GLOBAL_CSS_MAP = parseStylesheet(raw);
+  const cleaned = raw.replace(/<style[\s\S]*?<\/style>/gi, '');
+  const doc = new DOMParser().parseFromString(cleaned, 'text/html');
+  const lib = D();
+  const { Paragraph, TextRun, Table } = lib;
+  const children = [];
+  // 顶層行內 runs 緩衝：遇到區塊元素就 flush 成段落
+  let inlineBuffer = [];
+  const flushInline = () => {
+    if (inlineBuffer.length) {
+      children.push(new Paragraph({ children: inlineBuffer }));
+      inlineBuffer = [];
+    }
+  };
+  for (const node of Array.from(doc.body.childNodes)) {
+    // 純空白文字節點或 br：跳過（避免產生裸 run）
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = node.textContent;
+      if (!txt || !txt.trim()) continue;
+      // 有內容的文字：加入 buffer
+      const runs = textToDocxRuns(txt, {});
+      if (Array.isArray(runs)) {
+        for (const r of runs) { if (r) inlineBuffer.push(r); }
+      } else if (runs) {
+        inlineBuffer.push(runs);
+      }
+      continue;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    const tag = node.tagName.toLowerCase();
+    // br 在頂層：flush 當前 buffer（等同換段）
+    if (tag === 'br') {
+      flushInline();
+      continue;
+    }
+    const items = nodeToDocx(node, {});
+    if (Array.isArray(items)) {
+      // 判斷是行內 runs 還是區塊陣列
+      const hasBlock = items.some(it => it instanceof Paragraph || it instanceof Table);
+      if (hasBlock) {
+        flushInline();
+        for (const it of items) { if (it) children.push(it); }
+      } else {
+        for (const it of items) { if (it) inlineBuffer.push(it); }
+      }
+    } else if (items) {
+      if (items instanceof Paragraph || items instanceof Table) {
+        flushInline();
+        children.push(items);
+      } else {
+        inlineBuffer.push(items);
+      }
+    }
+  }
+  flushInline();
+  if (children.length === 0) {
+    children.push(new Paragraph({ children: [] }));
+  }
+  return children;
+}
+
+// 節點 → docx.js 元素（Paragraph、Table 或陣列）
+function nodeToDocx(node, ctx) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return textToDocxRuns(node.textContent, ctx);
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return null;
+
+  const tag = node.tagName.toLowerCase();
+  const lib = D();
+
+  if (['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'header', 'footer', 'blockquote'].includes(tag)) {
+    return blockToDocxParagraph(node, ctx, tag);
+  }
+  if (tag === 'pre' || (tag === 'div' && /code-block|code\b/i.test(node.getAttribute('class') || ''))) {
+    return codeBlockToDocx(node, ctx);
+  }
+  if (tag === 'br') {
+    const lib = D();
+    return new lib.TextRun({ text: '', break: 1 });
+  }
+  if (tag === 'hr') {
+    return new lib.Paragraph({
+      border: { bottom: { style: lib.BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } },
+      spacing: { before: 120, after: 120 },
+    });
+  }
+  if (tag === 'table') {
+    return tableToDocx(node, ctx);
+  }
+  if (tag === 'ul' || tag === 'ol') {
+    return listToDocx(node, ctx, tag);
+  }
+  if (['span', 'b', 'strong', 'i', 'em', 'u', 'sub', 'sup', 'a', 'code', 'mark', 'small', 'font'].includes(tag)) {
+    return inlineElementToDocxRuns(node, ctx);
+  }
+  return nodeToDocxChildrenArray(node, ctx);
+}
+
+function nodeToDocxChildrenArray(node, ctx) {
+  const runs = [];
+  for (const child of Array.from(node.childNodes)) {
+    const items = nodeToDocx(child, ctx);
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        if (it) runs.push(it);
+      }
+    } else if (items) {
+      runs.push(items);
+    }
+  }
+  return runs;
+}
+
+// 區塊 → Paragraph 陣列
+function blockToDocxParagraph(node, ctx, tag) {
+  const lib = D();
+  const cssProps = resolveStyle(node);
+  const { Paragraph, TextRun, AlignmentType, BorderStyle, ShadingType } = lib;
+
+  const paraOpts = { children: [] };
+
+  const align = cssProps['text-align'];
+  if (align === 'center') paraOpts.alignment = AlignmentType.CENTER;
+  else if (align === 'right') paraOpts.alignment = AlignmentType.RIGHT;
+  else if (align === 'justify') paraOpts.alignment = AlignmentType.JUSTIFIED;
+
+  let indent = {};
+  if (cssProps['margin-left']) {
+    const tw = cssLenToTwip(cssProps['margin-left']);
+    if (tw) indent.left = tw;
+  }
+  if (cssProps['padding-left'] && !indent.left) {
+    const tw = cssLenToTwip(cssProps['padding-left']);
+    if (tw) indent.left = tw;
+  }
+  if (cssProps['margin-right']) {
+    const tw = cssLenToTwip(cssProps['margin-right']);
+    if (tw) indent.right = tw;
+  }
+  if (Object.keys(indent).length) paraOpts.indent = indent;
+
+  let spacing = { after: 120, line: 320, lineRule: 'auto' };
+  if (['h1','h2','h3','h4','h5','h6'].includes(tag)) {
+    spacing = { before: 160, after: 80 };
+  }
+  if (cssProps['margin-bottom']) {
+    const tw = cssLenToTwip(cssProps['margin-bottom']);
+    if (tw) { spacing.after = tw; spacing.line = 320; spacing.lineRule = 'auto'; }
+  }
+  if (cssProps['margin-top']) {
+    const tw = cssLenToTwip(cssProps['margin-top']);
+    if (tw) { spacing.before = tw; }
+  }
+  paraOpts.spacing = spacing;
+
+  if (cssProps['background-color']) {
+    const hex = cssColorToHex(cssProps['background-color']);
+    if (hex) paraOpts.shading = { type: ShadingType.CLEAR, fill: hex };
+  }
+
+  if (cssProps['border-left']) {
+    const m = cssProps['border-left'].match(/(\d+)\s*px\s*(?:solid|dashed|double)?\s*(#[0-9a-f]{3,6}|[a-z]+)/i);
+    if (m) {
+      const sz = Math.max(4, Math.round(parseInt(m[1], 10) * 8));
+      const col = cssColorToHex(m[2]) || '000000';
+      paraOpts.border = { left: { style: BorderStyle.SINGLE, size: sz, color: col, space: 4 } };
+    }
+  }
+  if (cssProps['border'] && /solid/i.test(cssProps['border'])) {
+    const m = cssProps['border'].match(/(\d+)\s*px\s*solid\s*(#[0-9a-f]{3,6}|[a-z]+)/i);
+    if (m) {
+      const sz = Math.max(4, Math.round(parseInt(m[1], 10) * 8));
+      const col = cssColorToHex(m[2]) || '000000';
+      paraOpts.border = {
+        top: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
+        left: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
+        bottom: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
+        right: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
+      };
+    }
+  }
+
+  const cls = (node.getAttribute('class') || '').toLowerCase();
+  if (/page-break|pagebreak/.test(cls) || /page-break-before:\s*always/i.test(node.getAttribute('style') || '')) {
+    paraOpts.pageBreakBefore = true;
+  }
+
+  let childCtx = Object.assign({}, ctx);
+  if (tag === 'h1') { childCtx.fontSize = 36; childCtx.bold = true; }
+  else if (tag === 'h2') { childCtx.fontSize = 30; childCtx.bold = true; }
+  else if (tag === 'h3') { childCtx.fontSize = 26; childCtx.bold = true; }
+  else if (tag === 'h4') { childCtx.fontSize = 24; childCtx.bold = true; }
+  else if (tag === 'h5' || tag === 'h6') { childCtx.fontSize = 22; childCtx.bold = true; }
+
+  if (cssProps['font-size']) {
+    const hp = cssSizeToHalfPt(cssProps['font-size']);
+    if (hp) childCtx.fontSize = hp;
+  }
+  if (cssProps['font-weight'] && /bold|[6-9]00/i.test(cssProps['font-weight'])) {
+    childCtx.bold = true;
+  }
+  // 問題 2 修正：忽略 CSS color，避免 DOCX 出現多種顏色
+  // if (cssProps['color']) {
+  //   const hex = cssColorToHex(cssProps['color']);
+  //   if (hex) childCtx.color = hex;
+  // }
+  if (cssProps['font-style'] && /italic/i.test(cssProps['font-style'])) {
+    childCtx.italic = true;
+  }
+
+  const BLOCK_CHILDREN = ['p','div','h1','h2','h3','h4','h5','h6','section','article','header','footer','blockquote','table','ul','ol','hr','figure','pre'];
+  const inlineRuns = [];
+  const subBlocks = [];
+  for (const child of Array.from(node.childNodes)) {
+    // 跳過塊級元素之間的純格式化空白文字節點
+    if (child.nodeType === Node.TEXT_NODE && (!child.textContent || /^[\s\u00A0]*$/.test(child.textContent))) {
+      continue;
+    }
+    const isBlockChild = child.nodeType === Node.ELEMENT_NODE && BLOCK_CHILDREN.includes(child.tagName.toLowerCase());
+    if (isBlockChild) {
+      subBlocks.push(child);
+    } else {
+      const runs = nodeToDocx(child, childCtx);
+      if (Array.isArray(runs)) {
+        for (const r of runs) { if (r) inlineRuns.push(r); }
+      } else if (runs) {
+        inlineRuns.push(runs);
+      }
+    }
+  }
+
+  const paragraphs = [];
+  if (inlineRuns.length) {
+    const segs = splitDisplayMath(inlineRuns);
+    for (const seg of segs) {
+      if (seg.type === 'inline') {
+        paragraphs.push(new Paragraph(Object.assign({}, paraOpts, { children: seg.runs })));
+      } else {
+        paragraphs.push(new Paragraph({
+          spacing: { before: 120, after: 120 },
+          children: seg.runs,
+        }));
+      }
+    }
+  }
+  for (const sub of subBlocks) {
+    const subItems = nodeToDocx(sub, childCtx);
+    if (Array.isArray(subItems)) {
+      for (const it of subItems) { if (it) paragraphs.push(it); }
+    } else if (subItems) {
+      paragraphs.push(subItems);
+    }
+  }
+  if (paragraphs.length === 0) {
+    paragraphs.push(new Paragraph(paraOpts));
+  }
+  return paragraphs;
+}
+
+function splitDisplayMath(runs) {
+  const segs = [];
+  let cur = [];
+  for (const run of runs) {
+    if (run && run.__displayMath) {
+      if (cur.length) { segs.push({ type: 'inline', runs: cur }); cur = []; }
+      segs.push({ type: 'display', runs: [run] });
+    } else {
+      cur.push(run);
+    }
+  }
+  if (cur.length) segs.push({ type: 'inline', runs: cur });
+  return segs;
+}
+
+// 程式碼區塊 → 單格表格
+function codeBlockToDocx(node, ctx) {
+  const lib = D();
+  const { Table, TableRow, TableCell, Paragraph, TextRun, WidthType, ShadingType, BorderStyle } = lib;
+  const text = node.textContent || '';
+  const lines = text.split('\n');
+  const paragraphs = lines.map(line => new Paragraph({
+    spacing: { after: 0, line: 280, lineRule: 'exact' },
+    children: [new TextRun({ text: line || ' ', font: 'Consolas', size: 20 })],
+  }));
+  const cell = new TableCell({
+    children: paragraphs,
+    shading: { type: ShadingType.CLEAR, fill: 'F5F5F5' },
+    margins: { top: 100, bottom: 100, left: 120, right: 120 },
+  });
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: {
+      top: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
+      bottom: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
+      left: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
+      right: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
+    },
+    rows: [new TableRow({ children: [cell] })],
+  });
+}
+
+// 行內元素 → runs 陣列（套用元素自身的樣式到子 runs）
+function inlineElementToDocxRuns(node, ctx) {
+  const tag = node.tagName.toLowerCase();
+  const cssProps = resolveStyle(node);
+  const elCtx = Object.assign({}, ctx);
+  if (tag === 'b' || tag === 'strong') elCtx.bold = true;
+  if (tag === 'i' || tag === 'em') elCtx.italic = true;
+  if (tag === 'u') elCtx.underline = true;
+  if (tag === 'sub') elCtx.subscript = true;
+  if (tag === 'sup') elCtx.superscript = true;
+  // 問題 2 修正：忽略 CSS color
+  // if (cssProps['color']) {
+  //   const hex = cssColorToHex(cssProps['color']);
+  //   if (hex) elCtx.color = hex;
+  // }
+  if (cssProps['font-size']) {
+    const hp = cssSizeToHalfPt(cssProps['font-size']);
+    if (hp) elCtx.fontSize = hp;
+  }
+  if (cssProps['font-weight'] && /bold|[6-9]00/i.test(cssProps['font-weight'])) elCtx.bold = true;
+  if (cssProps['font-style'] && /italic/i.test(cssProps['font-style'])) elCtx.italic = true;
+
+  const runs = [];
+  for (const child of Array.from(node.childNodes)) {
+    const childRuns = nodeToDocx(child, elCtx);
+    if (Array.isArray(childRuns)) {
+      for (const r of childRuns) { if (r) runs.push(r); }
+    } else if (childRuns) {
+      runs.push(childRuns);
+    }
+  }
+  return runs;
+}
+
+// 純文字 → runs（含 $...$ 公式轉換）
+function textToDocxRuns(text, ctx) {
+  if (!text) return [];
+  const lib = D();
+  const { TextRun } = lib;
+
+  if (!MATH_SUBJECT_ACTIVE) {
+    return textToDocxPlainRuns(text, ctx);
+  }
+
+  const placeholders = [];
+  let work = text.replace(/\\\$/g, () => {
+    placeholders.push('$');
+    return '\u0001DOLLAR\u0001';
+  });
+
+  const regex = /(\$\$[\s\S]+?\$\$|\$[^\$\n]+?\$)/g;
+  const runs = [];
+  let lastIndex = 0;
+  let match;
+  while ((match = regex.exec(work)) !== null) {
+    if (match.index > lastIndex) {
+      const seg = restoreDollar(work.slice(lastIndex, match.index), placeholders);
+      runs.push(...textToDocxPlainRuns(seg, ctx));
+    }
+    const m = match[0];
+    if (m.startsWith('$$')) {
+      const latex = restoreDollar(m.slice(2, -2).trim(), placeholders);
+      const mathRun = latexToDocxMath(latex, true);
+      if (mathRun) {
+        mathRun.__displayMath = true;
+        runs.push(mathRun);
+      } else {
+        runs.push(...textToDocxPlainRuns('$$' + latex + '$$', ctx));
+      }
+    } else {
+      const latex = restoreDollar(m.slice(1, -1).trim(), placeholders);
+      const mathRun = latexToDocxMath(latex, false);
+      if (mathRun) {
+        runs.push(mathRun);
+      } else {
+        runs.push(...textToDocxPlainRuns('$' + latex + '$', ctx));
+      }
+    }
+    lastIndex = match.index + m.length;
+  }
+  if (lastIndex < work.length) {
+    const seg = restoreDollar(work.slice(lastIndex), placeholders);
+    runs.push(...textToDocxPlainRuns(seg, ctx));
+  }
+  return runs;
+}
+
+// 純文字（含 \n）→ TextRun 陣列
+function textToDocxPlainRuns(text, ctx) {
+  const lib = D();
+  const { TextRun } = lib;
+  if (!text) return [];
+  // 若文字純為空白且包含換行（HTML 格式化縮排），直接回傳空陣列
+  if (/[\n\r]/.test(text) && /^[\s\u00A0]*$/.test(text)) return [];
+  const opts = {};
+  if (ctx.bold) opts.bold = true;
+  if (ctx.italic) opts.italic = true;
+  if (ctx.underline) opts.underline = {};
+  if (ctx.color) opts.color = ctx.color;
+  if (ctx.fontSize) opts.size = ctx.fontSize;
+  if (ctx.subscript) opts.subscript = true;
+  if (ctx.superscript) opts.superscript = true;
+  if (text.indexOf('\n') >= 0) {
+    const segs = text.split('\n');
+    const runs = [];
+    for (let i = 0; i < segs.length; i++) {
+      if (i > 0) runs.push(new TextRun(Object.assign({ text: '' }, opts, { break: 1 })));
+      // 跳過純空白分段（縮排空格）
+      if (segs[i] && !/^[\s\u00A0]*$/.test(segs[i])) {
+        runs.push(new TextRun(Object.assign({ text: segs[i] }, opts)));
+      }
+    }
+    return runs;
+  }
+  return [new TextRun(Object.assign({ text }, opts))];
+}
+
+// LaTeX → docx.js Math 物件
+function latexToDocxMath(latex, displayMode) {
+  try {
+    if (typeof temml === 'undefined') return null;
+    const mathmlStr = temml.renderToString(latex, { displayMode: displayMode });
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(mathmlStr, 'text/xml');
+    const mathNode = doc.documentElement;
+    const lib = D();
+    const { Math: MathX } = lib;
+    const mathChildren = convertMathmlToDocx(mathNode);
+    if (!mathChildren || mathChildren.length === 0) return null;
+    return new MathX({ children: mathChildren });
+  } catch (e) {
+    console.warn('latexToDocxMath error:', e);
+    return null;
+  }
+}
+
+// MathML 元素 → docx.js 數學物件陣列
+// 設計：convertMathmlNode(node) 處理「單一節點」，回傳陣列
+//       convertMathmlChildren(node) 遍歷子元素，回傳陣列
+function convertMathmlToDocx(node) {
+  return convertMathmlChildren(node);
+}
+
+function convertMathmlChildren(node) {
+  const result = [];
+  if (!node) return result;
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+    const items = convertMathmlNode(child);
+    for (const it of items) result.push(it);
+  }
+  return result;
+}
+
+function convertMathmlNode(node) {
+  const lib = D();
+  const { MathRun, MathFraction, MathSuperScript, MathSubScript, MathSubSuperScript, MathRadical, MathSum, MathRoundBrackets, MathSquareBrackets, MathCurlyBrackets, MathLimitLocation } = lib;
+  const tag = node.localName || node.tagName.toLowerCase().replace(/^m:/, '');
+  const childKids = Array.from(node.childNodes).filter(n => n.nodeType === Node.ELEMENT_NODE);
+  const text = node.textContent || '';
+
+  switch (tag) {
+    case 'math':
+    case 'mrow':
+    case 'mstyle':
+    case 'mpadded':
+      return convertMathmlChildren(node);
+    case 'mi':
+    case 'mn':
+    case 'mo':
+    case 'mtext':
+    case 'ms':
+      return text ? [new MathRun(text)] : [];
+    case 'mspace':
+      return [];
+    case 'msup':
+      if (childKids.length >= 2) {
+        return [new MathSuperScript({
+          children: convertMathmlNode(childKids[0]),
+          superScript: convertMathmlNode(childKids[1]),
+        })];
+      }
+      return convertMathmlChildren(node);
+    case 'msub':
+      if (childKids.length >= 2) {
+        return [new MathSubScript({
+          children: convertMathmlNode(childKids[0]),
+          subScript: convertMathmlNode(childKids[1]),
+        })];
+      }
+      return convertMathmlChildren(node);
+    case 'msubsup':
+      if (childKids.length >= 3) {
+        return [new MathSubSuperScript({
+          children: convertMathmlNode(childKids[0]),
+          subScript: convertMathmlNode(childKids[1]),
+          superScript: convertMathmlNode(childKids[2]),
+        })];
+      }
+      return convertMathmlChildren(node);
+    case 'mfrac':
+      if (childKids.length >= 2) {
+        return [new MathFraction({
+          numerator: convertMathmlNode(childKids[0]),
+          denominator: convertMathmlNode(childKids[1]),
+        })];
+      }
+      return convertMathmlChildren(node);
+    case 'msqrt':
+      return [new MathRadical({ children: convertMathmlChildren(node) })];
+    case 'mroot':
+      if (childKids.length >= 2) {
+        return [new MathRadical({
+          children: convertMathmlNode(childKids[0]),
+          degree: convertMathmlNode(childKids[1]),
+        })];
+      }
+      return convertMathmlChildren(node);
+    case 'mfenced': {
+      const open = node.getAttribute('open') || '(';
+      const inner = convertMathmlChildren(node);
+      if (open === '[') {
+        return [new MathSquareBrackets({ children: inner })];
+      } else if (open === '{') {
+        return [new MathCurlyBrackets({ children: inner })];
+      }
+      return [new MathRoundBrackets({ children: inner })];
+    }
+    case 'munder':
+    case 'mover':
+    case 'munderover': {
+      const baseText = childKids[0] ? childKids[0].textContent : '';
+      if (['∑','∏','∫','⋃','⋂','∮'].includes(baseText)) {
+        const opts = { children: childKids[0] ? convertMathmlNode(childKids[0]) : [] };
+        if (tag === 'munder' && childKids[1]) opts.subScript = convertMathmlNode(childKids[1]);
+        if (tag === 'mover' && childKids[1]) opts.superScript = convertMathmlNode(childKids[1]);
+        if (tag === 'munderover') {
+          if (childKids[1]) opts.subScript = convertMathmlNode(childKids[1]);
+          if (childKids[2]) opts.superScript = convertMathmlNode(childKids[2]);
+        }
+        return [new MathSum(opts)];
+      } else if (tag === 'munder' && childKids[1]) {
+        return [new MathLimitLocation({
+          children: convertMathmlNode(childKids[0]),
+          subScript: convertMathmlNode(childKids[1]),
+        })];
+      } else if (tag === 'mover' && childKids[1]) {
+        return [new MathLimitLocation({
+          children: convertMathmlNode(childKids[0]),
+          superScript: convertMathmlNode(childKids[1]),
+        })];
+      }
+      return convertMathmlChildren(node);
+    }
+    case 'mtable': {
+      // 矩陣：簡化為逐列逐項輸出
+      const result = [];
+      for (const row of childKids) {
+        result.push(...convertMathmlChildren(row));
+      }
+      return result;
+    }
+    case 'mtr':
+    case 'mtd':
+      return convertMathmlChildren(node);
+    default:
+      return convertMathmlChildren(node);
+  }
+}
+
+// 表格 → docx.js Table
+function tableToDocx(node, ctx) {
+  const lib = D();
+  const { Table, TableRow, TableCell, Paragraph, WidthType } = lib;
+  const rows = [];
+  for (const tr of Array.from(node.querySelectorAll('tr'))) {
+    const cells = [];
+    for (const td of Array.from(tr.querySelectorAll('td, th'))) {
+      const cellChildren = [];
+      let cellRunsBuf = [];
+      const flushCellRuns = () => {
+        if (cellRunsBuf.length) {
+          cellChildren.push(new Paragraph({ children: cellRunsBuf }));
+          cellRunsBuf = [];
+        }
+      };
+      for (const child of Array.from(td.childNodes)) {
+        const items = nodeToDocx(child, ctx);
+        const arr = Array.isArray(items) ? items.filter(Boolean) : (items ? [items] : []);
+        for (const it of arr) {
+          if (it instanceof Paragraph || it instanceof Table) {
+            flushCellRuns();
+            cellChildren.push(it);
+          } else {
+            cellRunsBuf.push(it);
+          }
+        }
+      }
+      flushCellRuns();
+      if (cellChildren.length === 0) {
+        cellChildren.push(new Paragraph({}));
+      }
+      const cellOpts = { children: cellChildren };
+      const tdCss = resolveStyle(td);
+      if (tdCss['background-color']) {
+        const hex = cssColorToHex(tdCss['background-color']);
+        if (hex) cellOpts.shading = { type: lib.ShadingType.CLEAR, fill: hex };
+      }
+      cells.push(new TableCell(cellOpts));
+    }
+    if (cells.length) rows.push(new TableRow({ children: cells }));
+  }
+  if (!rows.length) return null;
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: rows,
+  });
+}
+
+// 列表 → Paragraph 陣列
+function listToDocx(node, ctx, tag) {
+  const lib = D();
+  const { Paragraph, TextRun, Table } = lib;
+  const paragraphs = [];
+  const isOrdered = tag === 'ol';
+  let idx = 1;
+  for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
+    const prefix = isOrdered ? (idx + '. ') : '• ';
+    let liRuns = [new TextRun({ text: prefix, bold: true })];
+    for (const child of Array.from(li.childNodes)) {
+      const items = nodeToDocx(child, ctx);
+      const arr = Array.isArray(items) ? items.filter(Boolean) : (items ? [items] : []);
+      for (const it of arr) {
+        if (it instanceof Paragraph || it instanceof Table) {
+          paragraphs.push(new Paragraph({
+            spacing: { after: 60 },
+            indent: { left: 480, hanging: 360 },
+            children: liRuns,
+          }));
+          liRuns = [];
+          paragraphs.push(it);
+        } else {
+          liRuns.push(it);
+        }
+      }
+    }
+    if (liRuns.length) {
+      paragraphs.push(new Paragraph({
+        spacing: { after: 60 },
+        indent: { left: 480, hanging: 360 },
+        children: liRuns,
+      }));
+    }
+    idx++;
+  }
+  return paragraphs;
+}
+
+function restoreDollar(s, placeholders) {
+  let i = 0;
+  return s.replace(/\u0001DOLLAR\u0001/g, () => placeholders[i++] || '$');
+}
+
+function escapeXml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ============ CSS 樣式解析輔助函式（供 docx.js 轉換器使用）============
+// 全域 CSS 樣式表（從 <style> 解析）— 已在上方宣告
+// MATH_SUBJECT_ACTIVE、MATH_SUBJECTS 已在上方宣告
+
+function parseStylesheet(html) {
+  const map = {};
+  const styleMatches = html.match(/<style[^>]*>([\s\S]*?)<\/style>/gi) || [];
+  let css = '';
+  for (const s of styleMatches) css += s.replace(/<\/?style[^>]*>/gi, '');
+  // 移除註解
+  css = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  // 移除 @media 等 at-rules（簡化：只取規則塊）
+  // 解析 .class { props } 規則
+  const ruleRegex = /([.#]?[\w-]+(?:\s*,\s*[.#]?[\w-]+)*)\s*\{([^}]*)\}/g;
+  let m;
+  while ((m = ruleRegex.exec(css)) !== null) {
+    const selectors = m[1].split(',').map(s => s.trim());
+    const props = parseCssDecls(m[2]);
+    for (const sel of selectors) {
+      if (sel.startsWith('.')) {
+        const cls = sel.slice(1);
+        map[cls] = Object.assign(map[cls] || {}, props);
+      }
+    }
+  }
+  return map;
+}
+
+function parseCssDecls(text) {
+  const props = {};
+  const decls = text.split(';');
+  for (const d of decls) {
+    const idx = d.indexOf(':');
+    if (idx < 0) continue;
+    const key = d.slice(0, idx).trim().toLowerCase();
+    const val = d.slice(idx + 1).trim();
+    if (key && val) props[key] = val;
+  }
+  return props;
+}
+
+// 合併 class 樣式 + inline style
+function resolveStyle(node) {
+  const cls = (node.getAttribute('class') || '').trim().split(/\s+/);
+  let props = {};
+  for (const c of cls) {
+    if (GLOBAL_CSS_MAP[c]) props = Object.assign(props, GLOBAL_CSS_MAP[c]);
+  }
+  const inline = node.getAttribute('style') || '';
+  if (inline) props = Object.assign(props, parseCssDecls(inline));
+  return props;
+}
+
+// CSS 顏色 → 6 位 hex（無 #）
+function cssColorToHex(c) {
+  if (!c) return null;
+  c = c.trim();
+  const named = {red:'FF0000',blue:'0000FF',green:'008000',black:'000000',white:'FFFFFF',navy:'000080',maroon:'800000',purple:'800080',gray:'808080',grey:'808080',orange:'FFA500',yellow:'FFFF00',teal:'008080',aqua:'00FFFF',lime:'00FF00',silver:'C0C0C0',olive:'808000',fuchsia:'FF00FF'};
+  if (named[c.toLowerCase()]) return named[c.toLowerCase()];
+  const hex = c.match(/#([0-9a-f]{3}|[0-9a-f]{6})/i);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+    return h.toUpperCase();
+  }
+  const rgb = c.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) {
+    return [parseInt(rgb[1]),parseInt(rgb[2]),parseInt(rgb[3])].map(n => n.toString(16).padStart(2,'0')).join('').toUpperCase();
+  }
+  return null;
+}
+
+// CSS font-size → half-pt
+function cssSizeToHalfPt(v) {
+  if (!v) return null;
+  const m = v.match(/(\d+(?:\.\d+)?)\s*(pt|px|em|rem)?/i);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  const unit = (m[2] || 'pt').toLowerCase();
+  if (unit === 'pt') return Math.round(n * 2);
+  if (unit === 'px') return Math.round(n * 1.5);
+  if (unit === 'em' || unit === 'rem') return Math.round(n * 24);
+  return Math.round(n * 2);
+}
+
+// CSS margin/padding 數字 → twip (1pt = 20 twip)
+function cssLenToTwip(v) {
+  if (!v) return null;
+  const m = v.match(/(\d+(?:\.\d+)?)\s*(pt|px|em|rem|cm|mm)?/i);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  const unit = (m[2] || 'pt').toLowerCase();
+  if (unit === 'pt') return Math.round(n * 20);
+  if (unit === 'px') return Math.round(n * 15);
+  if (unit === 'cm') return Math.round(n * 567);
+  if (unit === 'mm') return Math.round(n * 56.7);
+  if (unit === 'em' || unit === 'rem') return Math.round(n * 240);
+  return Math.round(n * 20);
+}
+
+// 修正 display math 誤用：當 $$...$$ 出現在含其他文字的節點中，自動降級為行內 $...$
+// 將所有 $$...$$ 轉為 $...$ 行內公式。
+// 根本原因：AI 常把行文中的變數/條件寫成 $$...$$，導致句子碎裂成多個段落。
+// 工作紙不需要 LaTeX display mode — 由段落的 text-align 決定視覺居中即可。
+function fixDisplayMathInFlowingText(html) {
+  return html.replace(/\$\$([\s\S]+?)\$\$/g, (m, inner) => '$' + inner.trim() + '$');
+}
+
+// 安全清洗：移除所有 <script>、<iframe>、on* 事件處理器，以及已知惡意網域引用
+function sanitizeHtmlForPreview(html) {
+  let s = String(html || '');
+  // 問題 4 修正：將可換行的空格實體改為不換行空格，避免在數學式或符號間斷行
+  s = s.replace(/&ensp;/gi, '&nbsp;')
+       .replace(/&emsp;/gi, '&nbsp;&nbsp;')
+       .replace(/&thinsp;/gi, '&nbsp;')
+       .replace(/&#8194;/gi, '&nbsp;')
+       .replace(/&#8195;/gi, '&nbsp;&nbsp;')
+       .replace(/&#8201;/gi, '&nbsp;');
+  // 問題 4 延伸：中文與 $...$ 數學公式之間的空格改為不換行，避免公式被擠到下一行
+  // 處理「中文 $...$」前的空格
+  s = s.replace(/([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])\s+(\$)/g, '$1&nbsp;$2');
+  // 問題 4 延伸 3：「N. 中文」(題號後的空格) 改為不換行，避免題號與題目斷開
+  s = s.replace(/(\d+\.)\s+([\u4e00-\u9fff])/g, '$1&nbsp;$2');
+  // 問題 4 延伸 3：「(a) 中文」「(1) 中文」(子題標籤後的空格) 改為不換行
+  s = s.replace(/(\([a-zA-Z0-9]+\))\s+([\u4e00-\u9fff])/g, '$1&nbsp;$2');
+  // 問題 4 延伸 3：中文與「(」之間的空格改為不換行
+  s = s.replace(/([\u4e00-\u9fff])\s+(\()/g, '$1&nbsp;$2');
+  // 處理「$...$」後接中文的空格
+  s = s.replace(/(\$)\s+([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])/g, '$1&nbsp;$2');
+  // 問題 4 延伸：分數括號內「（N 分）」的空格改為不換行
+  s = s.replace(/（\s*(\d+)\s+分\s*/g, '（$1&nbsp;分');
+  // 問題 4 延伸 2：移除標籤之間的純格式化空白（換行+縮排），避免被當成斷行點
+  s = s.replace(/>\s+</g, '><');
+  // 問題 4 延伸 2：</span> 與後續文字之間的空白改為不換行空格
+  s = s.replace(/(<\/span>)\s+([^\s<])/g, '$1&nbsp;$2');
+  // 問題 4 延伸 2：文字與閉合區塊標籤之間的尾隨空白移除
+  s = s.replace(/([^\s>])\s+(<\/(?:div|span|p|li|h[1-6])>)/g, '$1$2');
+  // 問題 4 延伸 2：<span> 等行內標籤後緊接中文時，標籤內容後的空白也改為不換行
+  s = s.replace(/(<span[^>]*>[^<]*<\/span>)\s+([\u4e00-\u9fff])/g, '$1&nbsp;$2');
+  // 問題 5 修正：mjx-container 一律強制行內，禁止任何情況下的 block 顯示
+  // （不再嘗試 div→span 轉換：會產生 ">" 殘留字元，且對 block 父容器無實質幫助）
+  const antiBreakCss = '<style>.marks{display:inline !important;float:none !important;white-space:nowrap !important;}.answer-space-sm,.answer-space-md,.answer-space-lg{page-break-inside:avoid;}.sub-question,.question,.question-number,.sub-label{page-break-inside:avoid;word-break:keep-all !important;line-break:strict !important;}mjx-container{white-space:nowrap !important;display:inline !important;vertical-align:baseline !important;margin:0 !important;padding:0 !important;}mjx-container[display="true"]{display:inline !important;text-align:inherit !important;margin:0 !important;padding:0 !important;}</style>';
+  if (/<\/head>/i.test(s)) {
+    s = s.replace(/<\/head>/i, antiBreakCss + '</head>');
+  } else if (/<body[^>]*>/i.test(s)) {
+    s = s.replace(/<body[^>]*>/i, m => m + antiBreakCss);
+  } else {
+    s = antiBreakCss + s;
+  }
+  // 已知惡意網域清單（polyfill.io 系列及其他常見供應鏈攻擊網域）
+  const MALICIOUS_DOMAINS = [
+    'polyfill.io', 'www.polyfill.io', 'cdn.polyfill.io',
+    'bootcdn.net', 'staticfile.org', 'jsdelivr.net.cdn.cloudflare.net',
+    'unpkg.com.cdn.cloudflare.net'
+  ];
+  // 移除所有 <script src="..."> 外部引用（保留 MathJax 由我們自己注入）
+  s = s.replace(/<script\b[^>]*\bsrc\s*=\s*["'][^"']*["'][^>]*>\s*<\/script>/gi, '');
+  // 移除所有內聯 script 標籤（含標籤名以 < 開頭的成對標籤）
+  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  // 移除 <iframe>、<object>、<embed>
+  s = s.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '');
+  s = s.replace(/<iframe\b[^>]*\/?>/gi, '');
+  s = s.replace(/<object\b[^>]*>[\s\S]*?<\/object>/gi, '');
+  s = s.replace(/<embed\b[^>]*>/gi, '');
+  // 移除所有 on* 事件處理器（onclick、onerror、onload 等）
+  s = s.replace(/\son\w+\s*=\s*"[^"]*"/gi, '');
+  s = s.replace(/\son\w+\s*=\s*'[^']*'/gi, '');
+  s = s.replace(/\son\w+\s*=\s*[^\s>]+/gi, '');
+  // 移除 javascript: 協定
+  s = s.replace(/(href|src)\s*=\s*["']javascript:[^"']*["']/gi, '$1="#"', s);
+  // 針對惡意網域的任何殘留引用（link、@import 等）移除整個標籤
+  for (const d of MALICIOUS_DOMAINS) {
+    const esc = d.replace(/\./g, '\\.');
+    // 移除含惡意網域的 <link> 標籤
+    s = s.replace(new RegExp('<link\\b[^>]*' + esc + '[^>]*>', 'gi'), '');
+    // 移除含惡意網域的 <style> 內 @import
+    s = s.replace(new RegExp('@import\\s+[^;]*' + esc + '[^;]*;?', 'gi'), '');
+  }
+  return s;
+}
+
+function copyOutput() {
+  navigator.clipboard.writeText(generatedContent).then(() => {
+    log('📋 已複製到剪貼簿', 'success');
+  });
+}
+
+function copyAllOutput() {
+  if (!generatedContent) {
+    log('❌ 尚無內容可複製', 'error');
+    return;
+  }
+  const tmp = document.createElement('div');
+  tmp.innerHTML = generatedContent;
+  const plainText = (tmp.innerText || tmp.textContent || '').trim();
+  navigator.clipboard.writeText(plainText).then(() => {
+    log('📋 已複製工作紙純文字至剪貼簿', 'success');
+  }).catch(err => {
+    log('❌ 複製失敗：' + err.message, 'error');
+  });
+}
+
+function printOutput() {
+  if (!generatedContent) {
+    log('❌ 沒有可列印的內容', 'error');
+    return;
+  }
+  const w = window.open('', '_blank');
+  if (!w) {
+    log('❌ 彈窗被瀏覽器封鎖，請允許彈窗後重試', 'error');
+    return;
+  }
+  // 數學類科目需注入 MathJax 才能渲染 LaTeX 公式
+  const subject = document.getElementById('subject').value;
+  const isMathSubjectNow = MATH_SUBJECTS.includes(subject);
+  let printHtml = generatedContent;
+  if (isMathSubjectNow) {
+    const mathjaxSnippet =
+      '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" }, startup: { typeset: true } };<\/script>' +
+      '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
+    if (/<\/head>/i.test(printHtml)) {
+      printHtml = printHtml.replace(/<\/head>/i, mathjaxSnippet + '</head>');
+    } else if (/<body[^>]*>/i.test(printHtml)) {
+      printHtml = printHtml.replace(/<body[^>]*>/i, m => m + mathjaxSnippet);
+    } else {
+      printHtml = mathjaxSnippet + printHtml;
+    }
+  }
+  w.document.open();
+  w.document.write(printHtml);
+  w.document.close();
+  // 等待內容（與 MathJax）載入完成後再啟動列印
+  const triggerPrint = () => {
+    try {
+      w.focus();
+      w.print();
+    } catch (e) {
+      log('⚠️ 列印啟動失敗：' + e.message, 'error');
+    }
+  };
+  // 若 MathJax 仍在載入，等它完成後再列印；否則直接列印
+  if (isMathSubjectNow) {
+    // 數學類科目：等 MathJax 排版完成後再列印
+    const waitMath = () => {
+      if (w.MathJax && w.MathJax.startup) {
+        w.MathJax.startup.promise.then(triggerPrint).catch(() => setTimeout(triggerPrint, 1500));
+      } else {
+        setTimeout(waitMath, 200);
+      }
+    };
+    setTimeout(waitMath, 300);
+  } else {
+    w.onload = triggerPrint;
+  }
+  log('🖨️ 已開啟列印視窗', 'success');
+}
+</script>
+
+</body>
+</html>
