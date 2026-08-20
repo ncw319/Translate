@@ -719,10 +719,15 @@ async function convertMaterial() {
           refImages.push(...result.images);
           log(`    ↳ 轉為 ${result.images.length} 張影像`, 'info');
         } else if (result && typeof result === 'object' && result.docxHtml) {
-          refContent += `\n\n=== ${f.name}（DOCX 版面）===\n` + result.docxHtml.substring(0, 12000);
-          log(`    ↳ DOCX 轉為 HTML 版面（${result.docxHtml.length} 字）`, 'info');
+          // 修正「未完成便輸出」主因：不可截斷 DOCX 版面，
+          // 否則 AI 只收到文件前半，譯完收到的部分就當完成
+          refContent += `\n\n=== ${f.name}（DOCX 版面）===\n` + result.docxHtml;
+          log(`    ↳ DOCX 轉為 HTML 版面（${result.docxHtml.length} 字，完整傳送）`, 'info');
         } else if (typeof result === 'string') {
-          refContent += `\n\n=== ${f.name} ===\n${result.substring(0, 8000)}`;
+          refContent += `\n\n=== ${f.name} ===\n${result.substring(0, 60000)}`;
+          if (result.length > 60000) {
+            log(`    ⚠️ 檔案過長（${result.length} 字），僅傳送前 60000 字`, 'thinking');
+          }
         }
       }
       log('✓ 教材讀取完成', 'success');
@@ -747,6 +752,10 @@ async function convertMaterial() {
     const systemPrompt = `你是香港教育工作者聯會黃楚標中學的資深雙語教材編輯，專責協助老師將教材在中英文之間互換，產出可直接派發給學生的正式版本。
 
 要求：
+【完整性 — 最高優先】
+0. 必須翻譯全部內容：由文件第一行譯至最後一行，所有部分（Section/甲部/乙部/丙部）、所有題目（包括每條 MC 的四個選項 A/B/C/D、所有短題目、挑戰題、答題線、頁尾「End of Paper/全卷完」）一個都不能少。
+   嚴禁中途停止、嚴禁以「（下略）」「（其餘從略）」等方式省略；即使內容很長，也必須完整輸出至 </html> 結束才停筆。
+   輸出前自我核對：原文最後一條題目是否已出現在譯文中？若否，繼續寫直至完成。
 1. 只轉換語言；內容要點、次序、題號、分數、圖表標記全部保留
 2. 數字、單位、公式、專有名詞代號（如 DNA、pH）一律不翻譯
 3. 專業術語採用香港中學${subject === '自動偵測' ? '相關科目' : subject}科慣用譯法，全篇統一
@@ -797,89 +806,112 @@ ${refContent ? '【上傳檔案內容】' + refContent : ''}
       userMessage = { role: 'user', content: userPrompt };
     }
 
-    const maxRetries = 5;
-    let response;
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      response = await fetch(`${apiBaseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + apiKey,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: [
-            {role: 'system', content: systemPrompt},
-            userMessage
-          ],
-          stream: true
-        })
-      });
+    // 修正「未完成便輸出」：抽出串流請求函式，並在輸出被截斷時自動接續
+    const streamChat = async (messages) => {
+      const maxRetries = 5;
+      let response;
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        response = await fetch(`${apiBaseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + apiKey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: model,
+            messages: messages,
+            stream: true,
+            max_tokens: 32768  // 提高輸出上限，避免預設上限過低導致中途截斷
+          })
+        });
 
-      if (response.status === 429 && attempt < maxRetries) {
-        const wait = attempt * 5;
-        log(`⏳ API 速率限制 (429)，${wait} 秒後自動重試 (第 ${attempt}/${maxRetries} 次)...`, 'thinking');
-        await new Promise(r => setTimeout(r, wait * 1000));
-        continue;
+        if (response.status === 429 && attempt < maxRetries) {
+          const wait = attempt * 5;
+          log(`⏳ API 速率限制 (429)，${wait} 秒後自動重試 (第 ${attempt}/${maxRetries} 次)...`, 'thinking');
+          await new Promise(r => setTimeout(r, wait * 1000));
+          continue;
+        }
+        break;
       }
-      break;
-    }
 
-    if (!response.ok) {
-      const err = await response.text();
-      throw new Error(`API 錯誤 ${response.status}: ${err}`);
-    }
+      if (!response.ok) {
+        const err = await response.text();
+        throw new Error(`API 錯誤 ${response.status}: ${err}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let content = '';
+      let finishReason = '';
+      let buffer = '';
+      let lastLogged = 0;
+
+      const handleLine = (line) => {
+        if (!line.startsWith('data: ')) return;
+        const data = line.slice(6).trim();
+        if (data === '[DONE]') return;
+        try {
+          const json = JSON.parse(data);
+          const fr = json.choices?.[0]?.finish_reason;
+          if (fr) finishReason = fr;
+          const delta = json.choices?.[0]?.delta?.content || '';
+          if (delta) content += delta;
+        } catch(e) {}
+      };
+
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) handleLine(line);
+        // 即時字數輸出：每增加 200 字記錄一次
+        if (content.length - lastLogged >= 200) {
+          lastLogged = content.length;
+          log(`💭 已生成 ${content.length} 字...`, 'thinking');
+          setProgress(Math.min(88, 55 + Math.round(content.length / 200)));
+        }
+      }
+
+      // flush 殘留的 decoder 與未完整行 buffer
+      buffer += decoder.decode();
+      if (buffer) {
+        for (const line of buffer.split('\n')) handleLine(line);
+      }
+
+      return { content, finishReason };
+    };
 
     log('✓ 已連接，AI 開始生成...', 'success');
     setProgress(55);
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
+    // 第一輪生成；若被截斷則自動要求 AI 接續，最多續寫 3 次
     let fullContent = '';
-    let buffer = '';
-    let charCount = 0;
+    const messages = [
+      {role: 'system', content: systemPrompt},
+      userMessage
+    ];
+    const MAX_CONTINUE = 3;
 
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, {stream: true});
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
+    for (let round = 0; round <= MAX_CONTINUE; round++) {
+      const { content, finishReason } = await streamChat(messages);
+      fullContent += content;
+      log(`💭 本輪生成 ${content.length} 字（累計 ${fullContent.length} 字，finish_reason=${finishReason || '未知'}）`, 'thinking');
 
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6).trim();
-          if (data === '[DONE]') continue;
-          try {
-            const json = JSON.parse(data);
-            const delta = json.choices?.[0]?.delta?.content || '';
-            if (delta) {
-              fullContent += delta;
-              charCount += delta.length;
-              if (charCount % 200 < delta.length) {
-                log(`💭 已生成 ${charCount} 字...`, 'thinking');
-                setProgress(55 + Math.min(35, charCount / 100));
-              }
-            }
-          } catch(e) {}
-        }
+      // 判斷是否未完成：finish_reason === 'length'，或看似 HTML 卻沒有 </html> 結尾
+      const looksTruncated = (finishReason === 'length') ||
+        (/<!doctype|<html|<head|<body/i.test(fullContent) && !/<\/html>/i.test(fullContent));
+
+      if (!looksTruncated) break;
+      if (round >= MAX_CONTINUE) {
+        log('⚠️ 已達續寫上限，輸出可能仍未完整，請檢查預覽末尾', 'error');
+        break;
       }
-    }
-
-    // 問題 1 修正：flush 殘留的 decoder 與未完整行 buffer
-    buffer += decoder.decode();
-    if (buffer.startsWith('data: ')) {
-      const data = buffer.slice(6).trim();
-      if (data && data !== '[DONE]') {
-        try {
-          const json = JSON.parse(data);
-          const delta = json.choices?.[0]?.delta?.content || '';
-          if (delta) {
-            fullContent += delta;
-            charCount += delta.length;
-          }
-        } catch(e) {}
-      }
+      log(`⚠️ 偵測到輸出未完成（${finishReason === 'length' ? '達到模型輸出長度上限' : '缺少 </html> 結尾'}），自動接續未完成部分（第 ${round + 1}/${MAX_CONTINUE} 次）...`, 'thinking');
+      messages.push({ role: 'assistant', content: fullContent });
+      messages.push({ role: 'user', content: '你上次的輸出在中途被截斷，尚未完成。請從中斷處一字不漏地直接接續輸出剩餘內容：不要重複任何已輸出的文字，不要加任何說明或道歉，直到寫出 </html> 為止。' });
+      setProgress(50);
     }
 
     log(`✓ 生成完成，共 ${fullContent.length} 字`, 'success');
@@ -1657,21 +1689,50 @@ function convertMathmlNode(node) {
 }
 
 // 表格 → docx.js Table
+// 修正排版差異：逐格建立 grid 並追蹤 columnSpan/rowSpan，
+// 跨欄/跨列儲存格以 continuation 佔位，確保每行欄數與 grid 一致，Word 才能正確呈現合併儲存格
 function tableToDocx(node, ctx) {
   const lib = D();
-  const { Table, TableRow, TableCell, Paragraph, WidthType } = lib;
-  const rows = [];
-  for (const tr of Array.from(node.querySelectorAll('tr'))) {
-    const cells = [];
-    for (const td of Array.from(tr.querySelectorAll('td, th'))) {
-      const cellChildren = [];
-      let cellRunsBuf = [];
-      const flushCellRuns = () => {
-        if (cellRunsBuf.length) {
-          cellChildren.push(new Paragraph({ children: cellRunsBuf }));
-          cellRunsBuf = [];
-        }
-      };
+  const { Table, TableRow, TableCell, Paragraph, WidthType, VerticalAlign } = lib;
+
+  // 以 grid 模擬 HTML 表格版面：grid[r][c] = {type:'cell',td,colSpan,rowSpan} 或 {type:'cont'}
+  const trs = Array.from(node.querySelectorAll('tr'));
+  const grid = [];
+  let totalCols = 0;
+  for (let r = 0; r < trs.length; r++) {
+    grid[r] = grid[r] || [];
+    let c = 0;
+    for (const td of Array.from(trs[r].querySelectorAll(':scope > td, :scope > th'))) {
+      while (grid[r][c]) c++;  // 跳過被上方 rowSpan 佔用的位置
+      const colSpan = Math.max(1, parseInt(td.getAttribute('colspan') || '1', 10) || 1);
+      const rowSpan = Math.max(1, parseInt(td.getAttribute('rowspan') || '1', 10) || 1);
+      grid[r][c] = { type: 'cell', td, colSpan, rowSpan };
+      for (let i = 1; i < colSpan; i++) grid[r][c + i] = { type: 'cont' };
+      for (let j = 1; j < rowSpan; j++) {
+        grid[r + j] = grid[r + j] || [];
+        for (let i = 0; i < colSpan; i++) grid[r + j][c + i] = { type: 'cont' };
+      }
+      c += colSpan;
+    }
+    totalCols = Math.max(totalCols, grid[r].length);
+  }
+  // 補齊短行（HTML 表格常見尾格缺漏）
+  for (let r = 0; r < trs.length; r++) {
+    for (let c = 0; c < totalCols; c++) {
+      if (!grid[r][c]) grid[r][c] = { type: 'cell', td: null, colSpan: 1, rowSpan: 1 };
+    }
+  }
+
+  const makeCellContent = (td) => {
+    const cellChildren = [];
+    let cellRunsBuf = [];
+    const flushCellRuns = () => {
+      if (cellRunsBuf.length) {
+        cellChildren.push(new Paragraph({ children: cellRunsBuf }));
+        cellRunsBuf = [];
+      }
+    };
+    if (td) {
       for (const child of Array.from(td.childNodes)) {
         const items = nodeToDocx(child, ctx);
         const arr = Array.isArray(items) ? items.filter(Boolean) : (items ? [items] : []);
@@ -1684,23 +1745,46 @@ function tableToDocx(node, ctx) {
           }
         }
       }
-      flushCellRuns();
-      if (cellChildren.length === 0) {
-        cellChildren.push(new Paragraph({}));
+    }
+    flushCellRuns();
+    if (cellChildren.length === 0) {
+      cellChildren.push(new Paragraph({}));
+    }
+    return cellChildren;
+  };
+
+  const rows = [];
+  for (let r = 0; r < trs.length; r++) {
+    const cells = [];
+    for (let c = 0; c < totalCols; c++) {
+      const g = grid[r][c];
+      if (g.type === 'cont') {
+        // rowSpan 的後續列：垂直合併佔位
+        cells.push(new TableCell({
+          verticalMerge: 'continue',
+          children: [new Paragraph({})],
+        }));
+        continue;
       }
-      const cellOpts = { children: cellChildren };
-      const tdCss = resolveStyle(td);
-      if (tdCss['background-color']) {
-        const hex = cssColorToHex(tdCss['background-color']);
-        if (hex) cellOpts.shading = { type: lib.ShadingType.CLEAR, fill: hex };
+      const cellOpts = { children: makeCellContent(g.td) };
+      if (g.colSpan > 1) cellOpts.columnSpan = g.colSpan;
+      if (g.rowSpan > 1) cellOpts.verticalMerge = 'restart';
+      if (g.td) {
+        const tdCss = resolveStyle(g.td);
+        if (tdCss['background-color']) {
+          const hex = cssColorToHex(tdCss['background-color']);
+          if (hex) cellOpts.shading = { type: lib.ShadingType.CLEAR, fill: hex };
+        }
+        if (tdCss['vertical-align'] === 'middle') cellOpts.verticalAlign = VerticalAlign.CENTER;
       }
       cells.push(new TableCell(cellOpts));
     }
-    if (cells.length) rows.push(new TableRow({ children: cells }));
+    rows.push(new TableRow({ children: cells }));
   }
   if (!rows.length) return null;
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
+    columnWidths: Array.from({ length: totalCols }, () => Math.floor(9638 / totalCols)),
     rows: rows,
   });
 }
